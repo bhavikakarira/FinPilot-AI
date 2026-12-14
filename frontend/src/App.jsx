@@ -23,16 +23,17 @@ import {
   useLocation,
 } from "react-router-dom";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 
-import Login from "./pages/Login";
-import Register from "./pages/Register";
 import ProtectedRoute from "./components/layout/ProtectedRoute";
-import Transactions from "./pages/Transactions";
-import Budgets from "./pages/Budgets";
-import FinancialGoals from "./pages/FinancialGoals";
-import Analytics from "./pages/Analytics";
-import AIChat from "./pages/AIChat";
+
+const Login = lazy(() => import("./pages/Login"));
+const Register = lazy(() => import("./pages/Register"));
+const Transactions = lazy(() => import("./pages/Transactions"));
+const Budgets = lazy(() => import("./pages/Budgets"));
+const FinancialGoals = lazy(() => import("./pages/FinancialGoals"));
+const Analytics = lazy(() => import("./pages/Analytics"));
+const AIChat = lazy(() => import("./pages/AIChat"));
 
 import { useAuth } from "./context/useAuth";
 
@@ -532,6 +533,13 @@ function QuickAction({ label, icon: Icon, onClick, disabled = false }) {
 // Application Routes
 function App() {
   return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#0b1120] text-emerald-400">
+          Loading FinPilot AI...
+        </div>
+      }
+    >
     <Routes>
       {/* Public Routes */}
       <Route
@@ -603,7 +611,8 @@ function App() {
           </ProtectedRoute>
         }
       />
-    </Routes>
+         </Routes>
+    </Suspense>
   );
 }
 

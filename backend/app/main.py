@@ -27,10 +27,10 @@ from app.core.logging_config import setup_logging
 logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if settings.APP_ENV != "production":
+        Base.metadata.create_all(bind=engine)
 
-    # Create database tables during development
-    Base.metadata.create_all(bind=engine)
-    logger.info("FinPilot AI database initialized")
+    logger.info("FinPilot AI application initialized")
     yield
     logger.info("FinPilot AI application shutting down")
 
@@ -105,9 +105,8 @@ def health_check():
 def database_health(db: Session = Depends(get_db)):
 
     try:
-
         db.execute(text("SELECT 1"))
-        logger.info("Database health check successful")
+
         return {
             "database": "connected",
             "status": "healthy"
@@ -115,8 +114,12 @@ def database_health(db: Session = Depends(get_db)):
 
     except Exception:
         logger.exception("Database health check failed")
-        return {
-        "database": "disconnected",
-        "status": "unhealthy",
-        "message": "Database connection unavailable"
-         }
+
+        return JSONResponse(
+            status_code=503,
+            content={
+                "database": "disconnected",
+                "status": "unhealthy",
+                "message": "Database connection unavailable"
+            }
+        )
