@@ -1,0 +1,31 @@
+
+services:
+
+  db:
+    image: postgres:16
+    container_name: finpilot-postgres
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: finpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in the root .env file}
+      POSTGRES_DB: finpilot_db
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - finpilot_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U finpilot -d finpilot_db
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+
+  finpilot_postgres_data:
