@@ -291,11 +291,22 @@ function Dashboard() {
         {/* Financial Summary Cards */}
         <section className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <SummaryCard
-            title="Total Balance"
-            amount="Not available"
-            icon={Wallet}
-            subtitle="Balance calculation pending"
-          />
+  title="Total Balance"
+  amount={
+    loadingSummary
+      ? "Loading..."
+      : summaryError
+      ? "Unavailable"
+      : `₹${Number(
+          summary?.total_balance ?? summary?.net_cash_flow ?? 0
+        ).toLocaleString("en-IN", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`
+  }
+  icon={Wallet}
+  subtitle="Income minus expenses (estimated)"
+/>
 
           <SummaryCard
             title="Total Income"

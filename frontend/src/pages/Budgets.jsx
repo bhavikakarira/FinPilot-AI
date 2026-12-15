@@ -62,10 +62,10 @@ export default function Budgets() {
 
       const updatedBudgets = budgetData.map((budget) => {
         const status = (statusData.budgets || []).find(
-          (item) =>
-            item.category === budget.category &&
-            item.month?.slice(0, 7) === budget.month?.slice(0, 7)
-        );
+  (item) =>
+    item.category?.trim().toLowerCase() ===
+    budget.category?.trim().toLowerCase()
+);
 
         return {
           ...budget,
@@ -106,10 +106,10 @@ export default function Budgets() {
 
         const updatedBudgets = budgetData.map((budget) => {
           const status = (statusData.budgets || []).find(
-            (item) =>
-              item.category === budget.category &&
-              item.month?.slice(0, 7) === budget.month?.slice(0, 7)
-          );
+  (item) =>
+    item.category?.trim().toLowerCase() ===
+    budget.category?.trim().toLowerCase()
+);
 
           return {
             ...budget,
