@@ -1,7 +1,11 @@
-from fastapi import APIRouter, Depends, status
-from sqlalchemy.orm import Session
+
+import logging
 from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.models.budget import Budget
@@ -9,12 +13,9 @@ from app.models.user import User
 from app.models.transaction import Transaction
 from app.schemas.budget import BudgetCreate, BudgetResponse
 from app.services.authentication import get_current_user
-import logging
-
-from sqlalchemy.exc import SQLAlchemyError
-from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/budgets",
     tags=["Budgets"]
@@ -32,8 +33,25 @@ def get_month_range(month: date):
     return month_start, next_month
 
 
-# POST: Create a budget
-# POST: Create a budget
+def calculate_category_spending(
+    db: Session,
+    user_id,
+    category: str,
+    month_start: date,
+    next_month: date
+):
+    return db.query(
+        func.coalesce(func.sum(Transaction.amount), 0)
+    ).filter(
+        Transaction.user_id == user_id,
+        func.lower(func.trim(Transaction.category))
+        == category.strip().lower(),
+        func.lower(func.trim(Transaction.transaction_type)) == "expense",
+        Transaction.transaction_date >= month_start,
+        Transaction.transaction_date < next_month
+    ).scalar()
+
+
 @router.post(
     "/",
     response_model=BudgetResponse,
@@ -44,12 +62,12 @@ def create_budget(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    # Normalize the month to the first day of the month
     month_start, _ = get_month_range(budget_data.month)
 
     existing_budget = db.query(Budget).filter(
         Budget.user_id == current_user.id,
-        Budget.category == budget_data.category,
+        func.lower(func.trim(Budget.category))
+        == budget_data.category.strip().lower(),
         Budget.month == month_start
     ).first()
 
@@ -61,7 +79,7 @@ def create_budget(
 
     new_budget = Budget(
         user_id=current_user.id,
-        category=budget_data.category,
+        category=budget_data.category.strip(),
         monthly_limit=budget_data.monthly_limit,
         month=month_start
     )
@@ -82,8 +100,6 @@ def create_budget(
     return new_budget
 
 
-# GET: Retrieve budgets for the authenticated user
-# GET: Retrieve budgets for the authenticated user
 @router.get(
     "/",
     response_model=list[BudgetResponse]
@@ -93,14 +109,12 @@ def get_budgets(
     current_user: User = Depends(get_current_user)
 ):
     try:
-        budgets = (
+        return (
             db.query(Budget)
             .filter(Budget.user_id == current_user.id)
             .order_by(Budget.month.desc(), Budget.category)
             .all()
         )
-
-        return budgets
 
     except SQLAlchemyError:
         logger.exception("Failed to fetch budgets")
@@ -110,8 +124,6 @@ def get_budgets(
         )
 
 
-# GET: Compare budgets against actual spending
-# GET: Compare budgets against actual spending
 @router.get("/status")
 def get_budget_status(
     month: date,
@@ -129,23 +141,22 @@ def get_budget_status(
         results = []
 
         for budget in budgets:
-            spent = db.query(func.sum(Transaction.amount)).filter(
-                Transaction.user_id == current_user.id,
-                Transaction.category == budget.category,
-                Transaction.transaction_type == "expense",
-                Transaction.transaction_date >= month_start,
-                Transaction.transaction_date < next_month
-            ).scalar()
+            spent = calculate_category_spending(
+                db=db,
+                user_id=current_user.id,
+                category=budget.category,
+                month_start=month_start,
+                next_month=next_month
+            )
 
             spent = float(spent or 0)
             budget_limit = float(budget.monthly_limit)
-
             remaining = round(budget_limit - spent, 2)
 
-            utilization = round(
-                (spent / budget_limit) * 100,
-                2
-            ) if budget_limit > 0 else 0
+            utilization = (
+                round((spent / budget_limit) * 100, 2)
+                if budget_limit > 0 else 0
+            )
 
             if utilization >= 100:
                 spending_status = "Exceeded"
@@ -177,8 +188,7 @@ def get_budget_status(
             detail="Unable to calculate budget status. Please try again."
         )
 
-# GET: Retrieve budget alerts
-# GET: Retrieve budget alerts
+
 @router.get("/alerts")
 def get_budget_alerts(
     month: date,
@@ -196,13 +206,13 @@ def get_budget_alerts(
         alerts = []
 
         for budget in budgets:
-            spent = db.query(func.sum(Transaction.amount)).filter(
-                Transaction.user_id == current_user.id,
-                Transaction.category == budget.category,
-                Transaction.transaction_type == "expense",
-                Transaction.transaction_date >= month_start,
-                Transaction.transaction_date < next_month
-            ).scalar()
+            spent = calculate_category_spending(
+                db=db,
+                user_id=current_user.id,
+                category=budget.category,
+                month_start=month_start,
+                next_month=next_month
+            )
 
             spent = float(spent or 0)
             budget_limit = float(budget.monthly_limit)
@@ -214,18 +224,18 @@ def get_budget_alerts(
 
             remaining = round(budget_limit - spent, 2)
 
-            if utilization > 100:
+            if utilization >= 100:
                 alert_level = "critical"
-                message = f"You have exceeded your {budget.category} budget!"
-
-            elif utilization >= 100:
-                alert_level = "critical"
-                message = f"You have reached your {budget.category} budget limit!"
-
+                message = (
+                    f"You have reached or exceeded your "
+                    f"{budget.category} budget limit!"
+                )
             elif utilization >= 80:
                 alert_level = "warning"
-                message = f"You are approaching your {budget.category} budget limit."
-
+                message = (
+                    f"You are approaching your "
+                    f"{budget.category} budget limit."
+                )
             else:
                 continue
 

@@ -1,3 +1,4 @@
+
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -28,48 +29,56 @@ def get_financial_summary(
     try:
         # Calculate total income
         total_income = (
-            db.query(func.sum(Transaction.amount))
+            db.query(func.coalesce(func.sum(Transaction.amount), 0))
             .filter(
                 Transaction.user_id == user_id,
                 Transaction.transaction_type == "income"
             )
             .scalar()
-        ) or 0
+        )
 
         # Calculate total expenses
         total_expenses = (
-            db.query(func.sum(Transaction.amount))
+            db.query(func.coalesce(func.sum(Transaction.amount), 0))
             .filter(
                 Transaction.user_id == user_id,
                 Transaction.transaction_type == "expense"
             )
             .scalar()
-        ) or 0
+        )
 
         # Calculate net cash flow
         net_cash_flow = total_income - total_expenses
 
         # Calculate savings rate
         if total_income > 0:
-            savings_rate = (net_cash_flow / total_income) * 100
+            savings_rate = (
+                net_cash_flow / total_income
+            ) * 100
         else:
             savings_rate = 0
 
+        # Return financial summary
         return {
             "user_id": str(user_id),
             "currency": "INR",
             "total_income": round(float(total_income), 2),
             "total_expenses": round(float(total_expenses), 2),
             "net_cash_flow": round(float(net_cash_flow), 2),
+            "total_balance": round(float(net_cash_flow), 2),
             "savings_rate": round(float(savings_rate), 2)
         }
 
     except SQLAlchemyError:
-        logger.exception("Failed to generate financial summary for user %s", user_id)
+        logger.exception(
+            "Failed to generate financial summary for user %s",
+            user_id
+        )
         raise HTTPException(
             status_code=500,
             detail="Unable to generate financial summary. Please try again."
         )
+
 
 @router.get("/monthly")
 def get_monthly_analytics(
@@ -79,9 +88,10 @@ def get_monthly_analytics(
     user_id = current_user.id
 
     try:
-        # Define the month expression once
+        # Define the month expression
         month_expr = func.date_trunc(
-            "month", Transaction.transaction_date
+            "month",
+            Transaction.transaction_date
         )
 
         # Group transactions by month and type
@@ -91,7 +101,9 @@ def get_monthly_analytics(
                 Transaction.transaction_type,
                 func.sum(Transaction.amount).label("total")
             )
-            .filter(Transaction.user_id == user_id)
+            .filter(
+                Transaction.user_id == user_id
+            )
             .group_by(
                 month_expr,
                 Transaction.transaction_type
@@ -126,7 +138,9 @@ def get_monthly_analytics(
         response = []
 
         for month, values in monthly_data.items():
-            net_cash_flow = values["income"] - values["expenses"]
+            net_cash_flow = (
+                values["income"] - values["expenses"]
+            )
 
             response.append({
                 "month": month,
